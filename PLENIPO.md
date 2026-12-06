@@ -24,8 +24,8 @@ and it is not endorsed by the European Commission. Licence: EUPL-1.2, as upstrea
   which the Plenipo sandbox is not on, so `readerTrustPolicy` is `.warning`: an unlisted relying party is
   shown as not verified instead of being refused. Do not use this build with real credentials.
 - The labels of the mandate rows are in English only.
-- Still upstream: the bundle identifier and app name. They change with the first TestFlight build, under
-  the Plenipo Apple Developer team.
+- Still upstream in the repository: the bundle identifier and app name. The TestFlight workflow changes them
+  in its own checkout (see "TestFlight").
 
 ## Build
 
@@ -64,3 +64,36 @@ feed, https://platform.sandbox.plenipo.net/events. Tapping "Try again" afterward
 "PresentationSessionError error 3": the session is already closed, ask for a new mandate.
 
 Open points are tracked in https://github.com/plenipo-net/plenipo/issues/35.
+
+## TestFlight
+
+`.github/workflows/plenipo-testflight.yml`, run by hand from the Actions page, archives the dev scheme for
+devices and uploads it to App Store Connect. Before the archive, `plenipo/prepare-testflight.sh` changes the
+checkout, not the repository: bundle identifier `net.plenipo.eudiwallet`, name "EUDI Wallet (Plenipo test)",
+the team, automatic signing, and `plenipo/EudiWallet.plenipo.entitlements`, which leaves out Identity
+Document Services. That capability is managed by Apple and needs a request; without it the ID provider
+extension is not built and websites cannot ask the wallet for a document through the browser. OpenID4VP
+links and QR codes, which Plenipo uses, work as before. On a pull request the workflow only checks that the
+prepared project builds for the simulator.
+
+Once, in the Apple Developer account of the team that publishes the build:
+
+1. Certificates, Identifiers & Profiles › Identifiers: App ID `net.plenipo.eudiwallet` with App Groups
+   (`group.net.plenipo.eudiwallet`); keychain sharing needs no capability.
+2. App Store Connect › Apps › new app: iOS, name "EUDI Wallet (Plenipo test)", bundle ID above, SKU
+   `plenipo-eudi-wallet`.
+3. Users and Access › Integrations › App Store Connect API: a team key with the Admin role (automatic
+   signing creates the distribution certificate and the profile). Download the `.p8` once.
+4. In this repository, Settings › Secrets and variables › Actions:
+
+```sh
+gh secret set APP_STORE_CONNECT_KEY_ID -R plenipo-net/eudi-wallet-ios --body <key id>
+gh secret set APP_STORE_CONNECT_ISSUER_ID -R plenipo-net/eudi-wallet-ios --body <issuer id>
+base64 -i AuthKey_<key id>.p8 | gh secret set APP_STORE_CONNECT_KEY_P8 -R plenipo-net/eudi-wallet-ios
+gh variable set APPLE_TEAM_ID -R plenipo-net/eudi-wallet-ios --body <team id>
+```
+
+Then run "Plenipo TestFlight" with a version such as `0.2.0`. In App Store Connect › TestFlight: export
+compliance (the app declares no non-exempt encryption), test information ("Test build for the Plenipo sandbox,
+fictional data only; it does not work with real credentials"), internal testers first, then an external group
+and its public link after Beta App Review.

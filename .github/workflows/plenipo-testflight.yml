@@ -1,0 +1,100 @@
+# Plenipo TestFlight build of the dev scheme.
+# - On a pull request that touches it: plenipo/prepare-testflight.sh on the checkout, then a simulator build,
+#   to check that the prepared project still builds without the extension. Nothing is signed or uploaded.
+# - On a manual run with the Apple secrets: archive for devices with automatic signing through an App Store
+#   Connect API key, export and upload to App Store Connect, from where the build goes to TestFlight.
+#   Secrets: APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_KEY_P8 (the .p8 file,
+#   base64); variable APPLE_TEAM_ID. See PLENIPO.md, "TestFlight".
+name: Plenipo TestFlight
+
+on:
+  pull_request:
+    paths: ['plenipo/**', '.github/workflows/plenipo-testflight.yml', 'EudiReferenceWallet.xcodeproj/**']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Marketing version shown in TestFlight, e.g. 0.2.0'
+        required: true
+        default: '0.2.0'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plenipo-testflight-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testflight:
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      HAS_APPLE_KEY: ${{ secrets.APP_STORE_CONNECT_KEY_P8 != '' && vars.APPLE_TEAM_ID != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          xcodebuild -version
+      - name: Prepare the Plenipo project
+        run: plenipo/prepare-testflight.sh "${{ vars.APPLE_TEAM_ID }}"
+
+      - name: Check, simulator build of the prepared project
+        if: github.event_name == 'pull_request' || env.HAS_APPLE_KEY != 'true'
+        shell: bash
+        run: |
+          set -o pipefail
+          xcodebuild build -project EudiReferenceWallet.xcodeproj -scheme "EUDI Wallet Dev" \
+            -destination "generic/platform=iOS Simulator" -configuration "Release Dev" -derivedDataPath build \
+            -skipPackagePluginValidation -skipMacroValidation ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=YES DEVELOPMENT_TEAM= > build.log 2>&1 \
+            || { grep -E "error:|failed" build.log | head -80; exit 1; }
+          APP=$(find "build/Build/Products/Release Dev-iphonesimulator" -name '*.app' -maxdepth 1 | head -1)
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' -c 'Print :CFBundleDisplayName' "$APP/Info.plist"
+          if [ -d "$APP/Extensions" ] && ls "$APP/Extensions" | grep -q .; then echo "Extension still embedded"; exit 1; fi
+          if [ "${{ github.event_name }}" = workflow_dispatch ]; then
+            echo "::warning::No Apple key or team configured: checked the build, nothing uploaded."
+          fi
+
+      - name: Archive, export and upload
+        if: github.event_name == 'workflow_dispatch' && env.HAS_APPLE_KEY == 'true'
+        shell: bash
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          KEY_P8: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
+          TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -o pipefail
+          KEY_PATH="$RUNNER_TEMP/AuthKey_$KEY_ID.p8"
+          echo "$KEY_P8" | base64 --decode > "$KEY_PATH"
+          trap 'rm -f "$KEY_PATH"' EXIT
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID")
+          xcodebuild archive -project EudiReferenceWallet.xcodeproj -scheme "EUDI Wallet Dev" \
+            -configuration "Release Dev" -destination "generic/platform=iOS" -archivePath build/EudiWallet.xcarchive \
+            -derivedDataPath build -skipPackagePluginValidation -skipMacroValidation "${AUTH[@]}" \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${{ github.run_number }}" > archive.log 2>&1 \
+            || { grep -E "error:|failed" archive.log | head -80; exit 1; }
+          cat > build/ExportOptions.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath build/EudiWallet.xcarchive -exportPath build/export \
+            -exportOptionsPlist build/ExportOptions.plist "${AUTH[@]}" > export.log 2>&1 \
+            || { grep -E "error|failed" export.log | head -80; exit 1; }
+          tail -5 export.log
+          echo "Uploaded $VERSION (${{ github.run_number }}): it appears in App Store Connect › TestFlight after processing."
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: testflight-logs
+          path: '*.log'
