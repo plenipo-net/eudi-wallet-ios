@@ -76,4 +76,63 @@ final class TestPlenipoMandateDomain: XCTestCase {
       XCTAssertNil(PlenipoMandateDomain(jsonData: json), String(decoding: json, as: UTF8.self))
     }
   }
+
+  func testMapsPayeeAccountsNumberOfPaymentsAndConfirmationThreshold() {
+    let mandate = #"""
+    {"v":"0.1","id":"m-0.11","agent":{"jwk":{}},"actions":["payments.transfer"],"counterparties":["lumen-energia.example"],
+     "accounts":[{"iban":"IT60X0542811101000000123456","name":"Lumen Energia S.p.A."}],
+     "limits":{"currency":"EUR","per_operation":15000,"total":40000,"max_operations":3,"confirm_above":5000},
+     "nbf":1,"exp":2}
+    """#
+    let mapped = PlenipoMandateDomain(jsonData: data(mandate))
+    XCTAssertEqual(mapped?.accounts, [.init(iban: "IT60X0542811101000000123456", name: "Lumen Energia S.p.A.")])
+    XCTAssertEqual(
+      mapped?.limits,
+      .init(currency: "EUR", perOperation: 15000, total: 40000, maxOperations: 3, confirmAbove: 5000)
+    )
+  }
+
+  /// The one-time mandate of docs/spec.md section 6.2, as createPaymentConfirmation builds it.
+  func testShowsTheWalletConfirmationOfOnePayment() {
+    let mandate = #"""
+    {"v":"0.1","id":"c0nf1rm-1","agent":{"jwk":{}},"actions":["payments.transfer"],"counterparties":["acquaviva.example"],
+     "accounts":[{"iban":"IT60X0542811101000000123456","name":"Acquaviva S.r.l."}],
+     "limits":{"currency":"EUR","per_operation":18000,"total":18000,"max_operations":1},
+     "nbf":1,"exp":301,"purpose":"Confirm one payment of 180.00 EUR to acquaviva.example"}
+    """#
+    XCTAssertEqual(PlenipoMandateDomain(jsonData: data(mandate))?.limits?.maxOperations, 1)
+  }
+
+  func testDeclinesAPayeeAccountTheBankWouldNotCompareAsShown() {
+    let good = #"{"iban":"IT60X0542811101000000123456","name":"Lumen"}"#
+    func with(_ accounts: String, _ limits: String = "") -> Data {
+      data(#"{\#(base),"accounts":\#(accounts)\#(limits)}"#)
+    }
+    let refused = [
+      with("[]"),
+      with(#"[{"iban":"IT61X0542811101000000123456","name":"Lumen"}]"#),
+      with(#"[{"iban":"IT60 X054 2811 1010 0000 0123 456","name":"Lumen"}]"#),
+      with(#"[{"iban":"it60x0542811101000000123456","name":"Lumen"}]"#),
+      with(#"[{"iban":"IT60X0542811101000000123456","name":"Lumen‮anigre"}]"#),
+      with(#"[{"iban":"IT60X0542811101000000123456","name":"Lu​men"}]"#),
+      with(#"[{"iban":"IT60X0542811101000000123456","name":" Lumen"}]"#),
+      with(#"[{"iban":"IT60X0542811101000000123456","name":""}]"#),
+      with(#"[{"iban":"IT60X0542811101000000123456","name":"Lumen","bic":"X"}]"#),
+      with("[\(good),\(good)]"),
+      with("[\(good)]", #","limits":{"currency":"EUR","max_operations":0}"#),
+      with("[\(good)]", #","limits":{"currency":"EUR","max_operations":1000001}"#),
+      with("[\(good)]", #","limits":{"currency":"EUR","confirm_above":-1}"#),
+      with("[\(good)]", #","limits":{"currency":"EUR"}"#),
+    ]
+    for json in refused {
+      XCTAssertNil(PlenipoMandateDomain(jsonData: json), String(decoding: json, as: UTF8.self))
+    }
+    XCTAssertNotNil(PlenipoMandateDomain(jsonData: with("[\(good)]")))
+  }
+
+  func testChecksTheIbanAsIso13616Does() {
+    XCTAssertTrue(PlenipoMandateDomain.isValidIban("IT60X0542811101000000123456"))
+    XCTAssertTrue(PlenipoMandateDomain.isValidIban("DE89370400440532013000"))
+    XCTAssertFalse(PlenipoMandateDomain.isValidIban("DE89370400440532013001"))
+  }
 }

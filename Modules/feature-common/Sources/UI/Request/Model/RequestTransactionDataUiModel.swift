@@ -203,6 +203,18 @@ private struct TransactionDataRowsBuilder<T: Sendable> {
     } else {
       addFields(itemId: "\(itemId)/counterparty", label: .custom("Only with"), values: mandate.counterparties)
     }
+    addFields(
+      itemId: "\(itemId)/account",
+      label: .custom("Only to the account"),
+      values: mandate.accounts.map { account in
+        let grouped = stride(from: 0, to: account.iban.count, by: 4).map { start -> String in
+          let from = account.iban.index(account.iban.startIndex, offsetBy: start)
+          let to = account.iban.index(from, offsetBy: 4, limitedBy: account.iban.endIndex) ?? account.iban.endIndex
+          return String(account.iban[from..<to])
+        }
+        return "\(account.name)\n\(grouped.joined(separator: " "))"
+      }
+    )
     if let limits = mandate.limits {
       addField(
         itemId: "\(itemId)/limit-operation",
@@ -213,6 +225,16 @@ private struct TransactionDataRowsBuilder<T: Sendable> {
         itemId: "\(itemId)/limit-total",
         label: .custom("Total limit"),
         value: limits.total.map { Self.minorUnits($0, currency: limits.currency) }
+      )
+      addField(
+        itemId: "\(itemId)/limit-operations",
+        label: .custom("Number of payments"),
+        value: limits.maxOperations.map { "At most \($0)" }
+      )
+      addField(
+        itemId: "\(itemId)/confirm-above",
+        label: .custom("Ask me to confirm each payment above"),
+        value: limits.confirmAbove.map { Self.minorUnits($0, currency: limits.currency) }
       )
     }
     addField(itemId: "\(itemId)/nbf", label: .custom("Valid from"), value: Self.dateTime(mandate.notBefore))

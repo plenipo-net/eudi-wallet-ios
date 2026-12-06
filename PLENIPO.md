@@ -12,8 +12,12 @@ and it is not endorsed by the European Commission. Licence: EUPL-1.2, as upstrea
   (`WalletKitConfig.supportedTransactionDataTypes`); the wallet kit hands it over as raw JSON, mapped in
   `PlenipoMandateDomain`.
 - The consent screen shows every field of the mandate that limits the agent: purpose, actions,
-  counterparties (or "any"), limits per operation and in total, validity, delegation, the legal person
-  when there is one, and the mandate id. The bank checks the hash of exactly these bytes. A mandate with
+  counterparties (or "any"), payee accounts with IBAN and holder, limits per operation and in total, the
+  number of payments allowed, the amount above which each payment needs a confirmation in the wallet,
+  validity, delegation, the legal person when there is one, and the mandate id. Since library 0.11 this
+  also covers the one-time mandate that confirms a single payment above that amount (spec section 6.2).
+  A payee name with control or format characters, such as a right-to-left override, or an IBAN that is
+  not in electronic form with a valid check is declined, so the person reads what the bank compares. The bank checks the hash of exactly these bytes. A mandate with
   a member this build does not know is not shown in part: the request is declined, as upstream does for
   transaction data it cannot display.
 - The wallet kit authenticates relying parties only against the EU list of access certificate providers,
