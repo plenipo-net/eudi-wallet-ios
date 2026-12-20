@@ -227,6 +227,21 @@ private struct TransactionDataRowsBuilder<T: Sendable> {
         value: limits.total.map { Self.minorUnits($0, currency: limits.currency) }
       )
       addField(
+        itemId: "\(itemId)/limit-day",
+        label: .custom("Limit per calendar day (UTC)"),
+        value: limits.perDay.map { Self.minorUnits($0, currency: limits.currency) }
+      )
+      addField(
+        itemId: "\(itemId)/limit-week",
+        label: .custom("Limit per calendar week, from Monday (UTC)"),
+        value: limits.perWeek.map { Self.minorUnits($0, currency: limits.currency) }
+      )
+      addField(
+        itemId: "\(itemId)/limit-month",
+        label: .custom("Limit per calendar month (UTC)"),
+        value: limits.perMonth.map { Self.minorUnits($0, currency: limits.currency) }
+      )
+      addField(
         itemId: "\(itemId)/limit-operations",
         label: .custom("Number of payments"),
         value: limits.maxOperations.map { "At most \($0)" }

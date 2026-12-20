@@ -77,6 +77,23 @@ final class TestPlenipoMandateDomain: XCTestCase {
     }
   }
 
+  func testMapsLimitsPerDayWeekAndMonth() {
+    func limits(_ json: String) -> PlenipoLimitsDomain? {
+      PlenipoMandateDomain(jsonData: data(
+        #"{"v":"0.1","id":"m-0.15","agent":{"jwk":{}},"actions":["payments.transfer"],"limits":\#(json),"nbf":1,"exp":2}"#
+      ))?.limits
+    }
+    XCTAssertEqual(
+      limits(#"{"currency":"EUR","total":27000,"per_day":5000,"per_week":7000,"per_month":9000}"#),
+      .init(currency: "EUR", perOperation: nil, total: 27000, perDay: 5000, perWeek: 7000, perMonth: 9000)
+    )
+    XCTAssertEqual(limits(#"{"currency":"EUR","per_month":9000}"#)?.perMonth, 9000)
+    XCTAssertNil(limits(#"{"currency":"EUR","per_month":-1}"#))
+    XCTAssertNil(limits(#"{"currency":"EUR","per_day":"5000"}"#))
+    // A period the specification does not define is declined, not left out of the screen.
+    XCTAssertNil(limits(#"{"currency":"EUR","per_month":9000,"per_year":90000}"#))
+  }
+
   func testMapsPayeeAccountsNumberOfPaymentsAndConfirmationThreshold() {
     let mandate = #"""
     {"v":"0.1","id":"m-0.11","agent":{"jwk":{}},"actions":["payments.transfer"],"counterparties":["lumen-energia.example"],

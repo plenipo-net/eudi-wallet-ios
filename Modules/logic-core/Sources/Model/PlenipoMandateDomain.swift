@@ -76,6 +76,10 @@ public struct PlenipoLimitsDomain: Sendable, Equatable {
   public let currency: String
   public let perOperation: Int64?
   public let total: Int64?
+  /// The most that can be spent in one calendar day, week (from Monday) and month, in UTC.
+  public var perDay: Int64? = nil
+  public var perWeek: Int64? = nil
+  public var perMonth: Int64? = nil
   /// Number of calls that move money allowed under the mandate.
   public var maxOperations: Int64? = nil
   /// A payment above this amount needs the person's confirmation in the wallet.
@@ -95,6 +99,9 @@ public struct PlenipoLegalPrincipalDomain: Sendable, Equatable {
 
 private let mandateMembers: Set<String> = [
   "v", "id", "agent", "actions", "counterparties", "accounts", "limits", "nbf", "exp", "delegation", "purpose", "status", "principal"
+]
+private let limitMembers: Set<String> = [
+  "currency", "per_operation", "total", "per_day", "per_week", "per_month", "max_operations", "confirm_above"
 ]
 private let transactionMembers: Set<String> = ["type", "credential_ids", "transaction_data_hashes_alg", "mandate"]
 
@@ -126,7 +133,7 @@ public extension PlenipoMandateDomain {
     if let raw = mandate["limits"] {
       guard
         let l = raw as? [String: Any],
-        Set(l.keys).isSubset(of: ["currency", "per_operation", "total", "max_operations", "confirm_above"]),
+        Set(l.keys).isSubset(of: limitMembers),
         let currency = l["currency"] as? String,
         currency.range(of: "^[A-Z]{3}$", options: .regularExpression) != nil
       else { return nil }
@@ -140,6 +147,21 @@ public extension PlenipoMandateDomain {
         guard let amount = Self.integer(value), amount >= 0 else { return nil }
         total = amount
       }
+      var perDay: Int64?
+      if let value = l["per_day"] {
+        guard let amount = Self.integer(value), amount >= 0 else { return nil }
+        perDay = amount
+      }
+      var perWeek: Int64?
+      if let value = l["per_week"] {
+        guard let amount = Self.integer(value), amount >= 0 else { return nil }
+        perWeek = amount
+      }
+      var perMonth: Int64?
+      if let value = l["per_month"] {
+        guard let amount = Self.integer(value), amount >= 0 else { return nil }
+        perMonth = amount
+      }
       var maxOperations: Int64?
       if let value = l["max_operations"] {
         guard let count = Self.integer(value), (1...1_000_000).contains(count) else { return nil }
@@ -150,11 +172,15 @@ public extension PlenipoMandateDomain {
         guard let amount = Self.integer(value), amount >= 0 else { return nil }
         confirmAbove = amount
       }
-      guard perOperation != nil || total != nil || maxOperations != nil || confirmAbove != nil else { return nil }
+      // The spec asks for at least one limit next to the currency.
+      guard l.count > 1 else { return nil }
       limits = PlenipoLimitsDomain(
         currency: currency,
         perOperation: perOperation,
         total: total,
+        perDay: perDay,
+        perWeek: perWeek,
+        perMonth: perMonth,
         maxOperations: maxOperations,
         confirmAbove: confirmAbove
       )
