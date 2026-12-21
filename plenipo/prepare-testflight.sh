@@ -3,7 +3,9 @@
 # project in the repository stays close to upstream:
 # - the app target (EudiWallet) gets the Plenipo bundle identifier, name and team, automatic signing and
 #   the entitlements in plenipo/EudiWallet.plenipo.entitlements;
-# - the Identity Document Services extension is no longer built or embedded (see the entitlements file).
+# - the Identity Document Services extension is no longer built or embedded (see the entitlements file);
+# - the SwiftLint run script phase does nothing: runner images carry other SwiftLint versions than the one
+#   upstream pins (0.48.0), whose rules then fail the archive, and lint has no part in signing or upload.
 # Usage: plenipo/prepare-testflight.sh <team id or empty> [bundle id]
 set -euo pipefail
 TEAM="${1:-}"
@@ -50,6 +52,12 @@ def patch(block: str) -> str:
     return block
 for b in reversed(app):
     s = s[: b.start()] + patch(b.group(0)) + s[b.end():]
+
+# The SwiftLint phase: same phase, a script that only says it was skipped.
+lint = re.compile(r'(F09E1EA52AC3468300779C25 /\* Swift Lint \*/ = \{.*?shellScript = )"[^\n]*?";', re.S)
+s, n = lint.subn(lambda m: m.group(1) + '"echo \\"SwiftLint skipped in the Plenipo TestFlight build\\"\\n";', s)
+if n != 1:
+    sys.exit(f"expected the Swift Lint phase once, found {n}")
 open(path, "w").write(s)
-print(f"Prepared {path}: {bundle}, team {team or '(none)'}, extension removed")
+print(f"Prepared {path}: {bundle}, team {team or '(none)'}, extension removed, lint skipped")
 PY
