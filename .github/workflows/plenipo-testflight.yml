@@ -5,6 +5,9 @@
 #   Connect API key, export and upload to App Store Connect, from where the build goes to TestFlight.
 #   Secrets: APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_KEY_P8 (the .p8 file,
 #   base64); variable APPLE_TEAM_ID. See PLENIPO.md, "TestFlight".
+#   Automatic signing creates an Apple Development certificate ("Created via API") for each runner, whose
+#   private key is gone with the runner: plenipo/revoke-ci-certificates.py revokes those certificates before
+#   the archive and at the end of the run, and leaves every other certificate alone.
 name: Plenipo TestFlight
 
 on:
@@ -62,20 +65,33 @@ jobs:
             echo "::warning::No Apple key or team configured: checked the build, nothing uploaded."
           fi
 
+      - name: App Store Connect key
+        if: github.event_name == 'workflow_dispatch' && env.HAS_APPLE_KEY == 'true'
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          KEY_P8: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
+        run: |
+          umask 077
+          echo "$KEY_P8" | base64 --decode > "$RUNNER_TEMP/AuthKey_$KEY_ID.p8"
+
+      - name: Revoke development certificates left by earlier runs
+        if: github.event_name == 'workflow_dispatch' && env.HAS_APPLE_KEY == 'true'
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: python3 plenipo/revoke-ci-certificates.py "$RUNNER_TEMP/AuthKey_$KEY_ID.p8" "$KEY_ID" "$ISSUER_ID"
+
       - name: Archive, export and upload
         if: github.event_name == 'workflow_dispatch' && env.HAS_APPLE_KEY == 'true'
         shell: bash
         env:
           KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          KEY_P8: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
           TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
           VERSION: ${{ inputs.version }}
         run: |
           set -o pipefail
           KEY_PATH="$RUNNER_TEMP/AuthKey_$KEY_ID.p8"
-          echo "$KEY_P8" | base64 --decode > "$KEY_PATH"
-          trap 'rm -f "$KEY_PATH"' EXIT
           AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID")
           xcodebuild archive -project EudiReferenceWallet.xcodeproj -scheme "EUDI Wallet Dev" \
             -configuration "Release Dev" -destination "generic/platform=iOS" -archivePath build/EudiWallet.xcarchive \
@@ -98,6 +114,18 @@ jobs:
             || { grep -E "error|failed" export.log | head -80; exit 1; }
           tail -5 export.log
           echo "Uploaded $VERSION (${{ github.run_number }}): it appears in App Store Connect › TestFlight after processing."
+
+      - name: Revoke this run's development certificate
+        if: always() && github.event_name == 'workflow_dispatch' && env.HAS_APPLE_KEY == 'true'
+        continue-on-error: true
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: python3 plenipo/revoke-ci-certificates.py "$RUNNER_TEMP/AuthKey_$KEY_ID.p8" "$KEY_ID" "$ISSUER_ID"
+
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8
 
       - uses: actions/upload-artifact@v4
         if: failure()

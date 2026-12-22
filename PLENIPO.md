@@ -93,7 +93,15 @@ base64 -i AuthKey_<key id>.p8 | gh secret set APP_STORE_CONNECT_KEY_P8 -R plenip
 gh variable set APPLE_TEAM_ID -R plenipo-net/eudi-wallet-ios --body <team id>
 ```
 
-Then run "Plenipo TestFlight" with a version such as `0.2.0`. In App Store Connect › TestFlight: export
+5. Certificates › Devices: at least one registered device. Automatic signing archives with an Apple
+   Development profile, and Apple creates one only for a team with a device.
+
+Then run "Plenipo TestFlight" with a version such as `0.2.0`. When GitHub has no `macos-26` runner free (the
+run is then cancelled with "The job was not acquired by Runner"), choose `macos-15-intel` in the `runner`
+input. Each run makes an Apple Development certificate "Created via API" for its runner, whose private key is
+lost with the runner: `plenipo/revoke-ci-certificates.py` revokes those, before the archive and at the end,
+and no other certificate. The prepared checkout also skips the SwiftLint phase, since runner images carry
+other SwiftLint versions than the one upstream pins. In App Store Connect › TestFlight: export
 compliance (the app declares no non-exempt encryption), test information ("Test build for the Plenipo sandbox,
 fictional data only; it does not work with real credentials"), internal testers first, then an external group
 and its public link after Beta App Review.
